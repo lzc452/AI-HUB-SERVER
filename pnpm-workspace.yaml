@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+onlyBuiltDependencies:
+  - "@nestjs/core"
+  - esbuild
+  - "@swc/core"
+allowBuilds:
+  "@nestjs/core": true
+  cpu-features: false
+  esbuild: true
+  protobufjs: false
+  ssh2: false
+nodeLinker: hoisted
+storeDir: .pnpm-store
+strictDepBuilds: false

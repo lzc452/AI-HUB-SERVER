@@ -1,0 +1,57 @@
+{
+  "name": "ai-hub-server",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">18.0.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev:services": "docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres garage clamav",
+    "dev:api": "pnpm migrate && pnpm --filter @ai-hub/api dev",
+    "dev:worker": "pnpm --filter @ai-hub/worker dev",
+    "boundaries": "dependency-cruiser apps packages --config dependency-cruiser.cjs",
+    "governance:check": "node scripts/repository-governance.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "turbo run lint",
+    "migrate": "tsx scripts/migrate.mts",
+    "reconcile:portal-apps": "tsx scripts/reconcile-portal-apps.mts",
+    "seed:demo-accounts": "tsx scripts/seed-demo-accounts.mts",
+    "seed:demo-business": "tsx scripts/seed-demo-business.mts",
+    "seed:demo-data": "tsx scripts/seed-demo-data.mts",
+    "check:demo-data": "tsx scripts/check-demo-data.mts",
+    "reset:local": "tsx scripts/reset-local.mts",
+    "seed:local": "tsx scripts/seed-local.mts",
+    "check:local": "tsx scripts/check-demo-data.mts",
+    "test:api-data": "vitest run --config apps/api/vitest.api-data.config.ts",
+    "test:input-validation": "pnpm --filter @ai-hub/api test:input-validation",
+    "init:dev": "pnpm migrate && pnpm seed:demo-data && pnpm seed:demo-accounts",
+    "init:production": "pnpm migrate",
+    "test": "node --test scripts/*.test.mjs && turbo run test --concurrency=1",
+    "typecheck": "turbo run typecheck",
+    "verify": "node scripts/verify.mjs",
+    "verify:local": "node scripts/verify-local.mjs",
+    "evaluate:local": "node scripts/evaluate-local.mjs",
+    "contracts:sync": "node packages/contracts/scripts/sync-contracts.mjs",
+    "contracts:verify": "node packages/contracts/scripts/verify-contracts.mjs"
+  },
+  "packageManager": "pnpm@10.34.5",
+  "pnpm": {
+    "overrides": {
+      "@aws-sdk/types": "3.723.0",
+      "@aws-sdk/util-locate-window": "3.723.0"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "18.19.130",
+    "dependency-cruiser": "16.10.4",
+    "eslint": "9.39.1",
+    "prettier": "3.6.2",
+    "tsx": "4.23.1",
+    "turbo": "2.5.8",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "8.46.0",
+    "vitest": "3.2.4"
+  }
+}

@@ -1,0 +1,30 @@
+# 版本控制与 CI 配置（镜像构建不需要）
+.git
+.github
+.codex
+
+# 密钥与本地环境：排除真实 env，仅保留示例文件
+.env
+.env.local
+.env.*
+!.env.example
+
+# 依赖与构建产物
+**/node_modules
+node_modules
+**/dist
+**/.turbo
+.turbo
+.pnpm-store
+.swc-cache
+
+# 本地评估、临时数据与日志
+artifacts/
+.storage/
+.verify/
+.tmp/
+tmp/
+output/
+coverage/
+.superpowers
+**/*.log

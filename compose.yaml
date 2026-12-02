@@ -1,0 +1,200 @@
+x-runtime-environment: &runtime-environment
+  NODE_ENV: ${NODE_ENV:-development}
+  API_PORT: 3001
+  DATABASE_URL: postgres://${POSTGRES_USER:-ai_hub}:${POSTGRES_PASSWORD:-ai_hub_local_only}@postgres:5432/${POSTGRES_DB:-ai_hub}
+  COOKIE_SECRET: ${COOKIE_SECRET:-ai-hub-local-cookie-secret-change-me}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-1000}
+  OUTBOX_LEASE_DURATION_MS: ${OUTBOX_LEASE_DURATION_MS:-900000}
+  WORKER_METRICS_PORT: 9464
+  ARTIFACT_UPLOAD_ENABLED: ${ARTIFACT_UPLOAD_ENABLED:-true}
+  ARTIFACT_MAX_SIZE_BYTES: ${ARTIFACT_MAX_SIZE_BYTES:-67108864}
+  OBJECT_STORAGE_DRIVER: ${OBJECT_STORAGE_DRIVER:-garage}
+  OBJECT_STORAGE_ENDPOINT: ${OBJECT_STORAGE_ENDPOINT:-http://garage:3900}
+  OBJECT_STORAGE_REGION: ${OBJECT_STORAGE_REGION:-garage}
+  OBJECT_STORAGE_BUCKET: ${OBJECT_STORAGE_BUCKET:-ai-hub}
+  OBJECT_STORAGE_ACCESS_KEY: ${OBJECT_STORAGE_ACCESS_KEY:-GKAIHUBLOCALDEVELOPMENT000000}
+  OBJECT_STORAGE_SECRET_KEY: ${OBJECT_STORAGE_SECRET_KEY:-ai-hub-local-secret-key-replace-before-shared-use}
+  OBJECT_STORAGE_FORCE_PATH_STYLE: ${OBJECT_STORAGE_FORCE_PATH_STYLE:-true}
+  CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+  CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+  CLAMAV_TIMEOUT_MS: ${CLAMAV_TIMEOUT_MS:-30000}
+  # 内网 Web 交付 URL 白名单（规格 §11.3）：JSON，默认与 config 包的内网示例
+  # 策略一致——真实部署必须显式配置实际允许的主机名/端口/网段。
+  WEB_TARGET_ALLOWLIST: ${WEB_TARGET_ALLOWLIST:-{"protocols":["http","https"],"allowedHostnames":["apps.internal.example.com",".corp.example.com"],"allowedPorts":[80,443,8080,8443],"allowedCidrs":["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"]}}
+  # 模型服务网关（本地 vLLM，PRD 8.3）。HMAC 密钥生产必须显式配置（此处默认值仅本地）；
+  # 上游为公司 GPU 服务器，开发机不通内网时网关对 /v1 返回 503，不影响平台其余接口。
+  LLM_GATEWAY_HMAC_SECRET: ${LLM_GATEWAY_HMAC_SECRET:-ai-hub-local-llm-hmac-secret-replace-me}
+  LLM_GATEWAY_UPSTREAM_BASE_URL: ${LLM_GATEWAY_UPSTREAM_BASE_URL:-http://10.10.181.82:3040/v1}
+  LLM_DEFAULT_RPM: ${LLM_DEFAULT_RPM:-60}
+  LLM_DEFAULT_TPM: ${LLM_DEFAULT_TPM:-100000}
+  LLM_DEFAULT_DAILY_TOKENS: ${LLM_DEFAULT_DAILY_TOKENS:-2000000}
+  LLM_MAX_RPM: ${LLM_MAX_RPM:-6000}
+  LLM_MAX_TPM: ${LLM_MAX_TPM:-10000000}
+  LLM_MAX_DAILY_TOKENS: ${LLM_MAX_DAILY_TOKENS:-1000000000}
+  LLM_MAX_KEYS_PER_USER: ${LLM_MAX_KEYS_PER_USER:-10}
+  LLM_JSON_BODY_LIMIT_BYTES: ${LLM_JSON_BODY_LIMIT_BYTES:-10485760}
+  LLM_UPSTREAM_TIMEOUT_MS: ${LLM_UPSTREAM_TIMEOUT_MS:-120000}
+  LLM_UPSTREAM_FIRST_TOKEN_TIMEOUT_MS: ${LLM_UPSTREAM_FIRST_TOKEN_TIMEOUT_MS:-30000}
+
+services:
+  postgres:
+    image: postgres:18.4-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ai_hub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ai_hub_local_only}
+      POSTGRES_USER: ${POSTGRES_USER:-ai_hub}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks:
+      - application
+
+  garage:
+    image: dxflrs/garage:v2.3.0
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    environment:
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-ai-hub-local-admin-token}
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_DEFAULT_ACCESS_KEY:-GKAIHUBLOCALDEVELOPMENT000000}
+      GARAGE_DEFAULT_BUCKET: ${GARAGE_DEFAULT_BUCKET:-ai-hub}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY:-ai-hub-local-secret-key-replace-before-shared-use}
+      GARAGE_METRICS_TOKEN: ${GARAGE_METRICS_TOKEN:-ai-hub-local-metrics-token}
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    volumes:
+      - garage-metadata:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+    networks:
+      - application
+
+  clamav:
+    image: clamav/clamav:1.4.5-debian
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping=1 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    volumes:
+      - clamav-definitions:/var/lib/clamav
+    networks:
+      - application
+
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/api.Dockerfile
+      target: production
+    environment: *runtime-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    expose:
+      - "3001"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/internal/health/live').then((response)=>{if(!response.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - application
+
+  worker:
+    build:
+      context: .
+      dockerfile: infra/docker/worker.Dockerfile
+      target: production
+    environment: *runtime-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.kill(1, 0)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - application
+    expose:
+      - "9464"
+
+  prometheus:
+    image: prom/prometheus:v3.12.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    depends_on:
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/bin/prometheus",
+          "--config.file=/etc/prometheus/prometheus.yml",
+          "--version",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - application
+
+  proxy:
+    image: nginx:1.29.4-alpine
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "${PROXY_HOST_PORT:-8080}:80"
+    volumes:
+      - ./infra/docker/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+    networks:
+      - application
+
+volumes:
+  postgres-data:
+  garage-metadata:
+  garage-data:
+  clamav-definitions:
+
+networks:
+  application:
